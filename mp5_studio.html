@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MP5 Studio — Clip Between Frames (CBF) Recorder &amp; Player</title>
+<style>
+  :root {
+    --bg: #0b0d12;
+    --panel: #131722;
+    --panel-2: #1b2131;
+    --border: #2b3348;
+    --text: #eef2ff;
+    --muted: #93a0bd;
+    --accent: #38bdf8;
+    --accent-2: #a855f7;
+    --ok: #34d399;
+    --danger: #f87171;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    background: radial-gradient(circle at top, #172038 0%, var(--bg) 55%);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 20px 16px 48px;
+  }
+  .wrap { max-width: 1000px; margin: 0 auto; }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 1.75rem;
+    letter-spacing: 0.03em;
+    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .sub { color: var(--muted); font-size: 0.85rem; }
+  .tabs { display: flex; gap: 6px; }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px;
+    margin-bottom: 14px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+  }
+  button {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 13px;
+    cursor: pointer;
+    font-size: 0.84rem;
+    font-weight: 600;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.primary {
+    background: linear-gradient(90deg, #0284c7, #7c3aed);
+    border-color: transparent;
+    color: #fff;
+  }
+  button.danger { background: rgba(248,113,113,0.16); border-color: rgba(248,113,113,0.45); color: #fecaca; }
+  button.active { border-color: var(--accent); background: rgba(56,189,248,0.18); color: #fff; }
+  .stage {
+    position: relative;
+    background: #07090d;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 360px;
+  }
+  video, canvas { display: block; max-width: 100%; max-height: 520px; width: 100%; height: auto; }
+  .row {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-top: 12px;
+  }
+  .row label { font-size: 0.8rem; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  select, input[type="range"] {
+    background: #0d1018;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 8px;
+  }
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .stat {
+    background: #0d1018;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    text-align: center;
+  }
+  .stat .v { font-family: ui-monospace, Consolas, monospace; font-weight: 700; font-size: 0.98rem; color: var(--accent); }
+  .stat .k { color: var(--muted); font-size: 0.7rem; margin-top: 2px; }
+  .hidden { display: none !important; }
+  .badge {
+    font-size: 0.72rem;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--muted);
+    font-family: ui-monospace, monospace;
+  }
+  .badge.live { color: #fecaca; border-color: #ef4444; background: rgba(239,68,68,0.18); }
+  .badge.ok { color: #6ee7b7; border-color: #10b981; background: rgba(16,185,129,0.12); }
+  .seek { width: 100%; margin-top: 10px; }
+  .spec {
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 0.76rem;
+    color: var(--muted);
+    line-height: 1.5;
+    background: #0d1018;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>MP5 STUDIO</h1>
+      <div class="sub">Clip Between Frames (CBF) &mdash; delta-time binary video recorder &amp; player (<code>MP5\x01</code>)</div>
+    </div>
+    <div class="tabs">
+      <button id="tabRec" class="active">Recorder</button>
+      <button id="tabPlay">Player</button>
+    </div>
+  </header>
+
+  <!-- RECORDER -->
+  <section id="recPanel" class="card">
+    <div class="row" style="margin-top:0;margin-bottom:10px;justify-content:space-between">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <button id="btnRecScreen" class="primary">Record Screen (.mp5)</button>
+        <button id="btnStopRec" class="danger" disabled>Stop Recording</button>
+        <button id="btnDlMp5" disabled>Download .mp5</button>
+        <button id="btnSendPlay" disabled>Open in Player &rarr;</button>
+      </div>
+      <span id="recBadge" class="badge">IDLE</span>
+    </div>
+
+    <div class="row" style="margin-top:0;margin-bottom:10px">
+      <label>Resolution:
+        <select id="recRes">
+          <option value="640x360">640&times;360 (small)</option>
+          <option value="960x540" selected>960&times;540 (balanced)</option>
+          <option value="1280x720">1280&times;720 (crisp)</option>
+        </select>
+      </label>
+      <label>Quality:
+        <input id="recQual" type="range" min="0.4" max="0.92" step="0.02" value="0.72">
+        <span id="recQualVal" class="badge">0.72</span>
+      </label>
+      <label>Import MP4/WebM:
+        <input id="importVid" type="file" accept="video/*" style="font-size:0.78rem;color:var(--muted)">
+      </label>
+    </div>
+
+    <div class="stage">
+      <video id="recPreview" muted playsinline autoplay></video>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="v" id="stFrames">0</div><div class="k">Frames Captured</div></div>
+      <div class="stat"><div class="v" id="stDur">0.00s</div><div class="k">Duration</div></div>
+      <div class="stat"><div class="v" id="stAvgDt">0.0ms</div><div class="k">Avg Delta-Time (dt)</div></div>
+      <div class="stat"><div class="v" id="stSize">0 KB</div><div class="k">.mp5 Size</div></div>
+      <div class="stat"><div class="v" id="stCuts">0</div><div class="k">Scene Cuts Tagged</div></div>
+    </div>
+  </section>
+
+  <!-- PLAYER -->
+  <section id="playPanel" class="card hidden">
+    <div class="row" style="margin-top:0;margin-bottom:10px;justify-content:space-between">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <label style="color:var(--text)">Open <code>.mp5</code>:
+          <input id="fileMp5" type="file" accept=".mp5,application/octet-stream">
+        </label>
+        <button id="btnPlayPause" class="primary" disabled>Play</button>
+        <button id="btnCbfToggle" class="active">CBF: ON</button>
+      </div>
+      <span id="playBadge" class="badge">NO FILE</span>
+    </div>
+
+    <div class="stage">
+      <canvas id="playCanvas" width="960" height="540"></canvas>
+    </div>
+
+    <input id="seekBar" class="seek" type="range" min="0" max="1000" value="0" disabled>
+
+    <div class="row">
+      <label>Speed:
+        <select id="speedSel">
+          <option value="0.1">0.1&times; (slow-mo CBF test)</option>
+          <option value="0.25">0.25&times;</option>
+          <option value="0.5">0.5&times;</option>
+          <option value="1" selected>1.0&times;</option>
+          <option value="1.5">1.5&times;</option>
+          <option value="2">2.0&times;</option>
+        </select>
+      </label>
+      <label>Loop: <input id="loopChk" type="checkbox" checked></label>
+      <span id="playTime" class="badge">0.00 / 0.00s</span>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="v" id="plFps">--</div><div class="k">Monitor Render Hz</div></div>
+      <div class="stat"><div class="v" id="plDt">--</div><div class="k">Frame dt</div></div>
+      <div class="stat"><div class="v" id="plAlpha">--</div><div class="k">CBF Blend u</div></div>
+      <div class="stat"><div class="v" id="plSrcFrame">--</div><div class="k">Source Frame Pair</div></div>
+      <div class="stat"><div class="v" id="plRes">--</div><div class="k">MP5 Header</div></div>
+    </div>
+  </section>
+
+  <!-- SPEC -->
+  <section class="card">
+    <div style="font-weight:700;margin-bottom:8px;font-size:0.9rem">Binary Container Spec (<code>MP5\x01</code>)</div>
+    <div class="spec">
+Header (24 bytes, LE): magic "MP5\x01" | width (u16) | height (u16) | duration_ms (u32) | frame_count (u32) | flags (u8, bit0=CBF) | reserved (7B)<br>
+Frame  (repeating):    timestamp_ms (f32) | dt_ms (f32) | interp_hint (u8: 0=blend, 1=cut) | payload_len (u32) | WebP/JPEG bytes
+    </div>
+  </section>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+// ---------- Binary MP5\x01 Encoder / Decoder ----------
+const MAGIC = [0x4D, 0x50, 0x35, 0x01]; // "MP5\x01"
+
+function encodeMP5(width, height, durationMs, frames, cbfFlag = true) {
+  // frames: [{ ts, dt, hint, bytes: Uint8Array }]
+  let total = 24;
+  for (const f of frames) total += 13 + f.bytes.byteLength;
+  const buf = new ArrayBuffer(total);
+  const dv = new DataView(buf);
+  const u8 = new Uint8Array(buf);
+
+  for (let i = 0; i < 4; i++) u8[i] = MAGIC[i];
+  dv.setUint16(4, width, true);
+  dv.setUint16(6, height, true);
+  dv.setUint32(8, Math.max(0, Math.round(durationMs)), true);
+  dv.setUint32(12, frames.length, true);
+  dv.setUint8(16, cbfFlag ? 0x03 : 0x00); // bit0=CBF, bit1=cut-hints
+
+  let off = 24;
+  for (const f of frames) {
+    dv.setFloat32(off, f.ts, true); off += 4;
+    dv.setFloat32(off, f.dt, true); off += 4;
+    dv.setUint8(off, f.hint & 0xff); off += 1;
+    dv.setUint32(off, f.bytes.byteLength, true); off += 4;
+    u8.set(f.bytes, off); off += f.bytes.byteLength;
+  }
+  return new Uint8Array(buf);
+}
+
+function decodeMP5(arrayBuffer) {
+  const dv = new DataView(arrayBuffer);
+  const u8 = new Uint8Array(arrayBuffer);
+  if (u8.byteLength < 24) throw new Error("File too small for MP5 header");
+  for (let i = 0; i < 4; i++) {
+    if (u8[i] !== MAGIC[i]) throw new Error("Invalid MP5\\x01 magic header");
+  }
+  const width = dv.getUint16(4, true);
+  const height = dv.getUint16(6, true);
+  const durationMs = dv.getUint32(8, true);
+  const frameCount = dv.getUint32(12, true);
+  const flags = dv.getUint8(16);
+
+  const frames = [];
+  let off = 24;
+  for (let i = 0; i < frameCount; i++) {
+    if (off + 13 > u8.byteLength) break;
+    const ts = dv.getFloat32(off, true); off += 4;
+    const dt = dv.getFloat32(off, true); off += 4;
+    const hint = dv.getUint8(off); off += 1;
+    const len = dv.getUint32(off, true); off += 4;
+    if (off + len > u8.byteLength) break;
+    const bytes = u8.slice(off, off + len);
+    off += len;
+    frames.push({ ts, dt, hint, bytes, bitmap: null });
+  }
+  return { width, height, durationMs, flags, frames };
+}
+
+// ---------- Tabs ----------
+$("tabRec").addEventListener("click", () => {
+  $("tabRec").classList.add("active"); $("tabPlay").classList.remove("active");
+  $("recPanel").classList.remove("hidden"); $("playPanel").classList.add("hidden");
+});
+$("tabPlay").addEventListener("click", () => {
+  $("tabPlay").classList.add("active"); $("tabRec").classList.remove("active");
+  $("playPanel").classList.remove("hidden"); $("recPanel").classList.add("hidden");
+});
+
+// ---------- Recorder ----------
+let recActive = false, recStream = null, recFrames = [], lastMp5Bytes = null;
+let recStartTs = 0, lastCapTs = 0, recSize = 0, recCuts = 0;
+let prevThumb = null;
+const capCanvas = document.createElement("canvas");
+const capCtx = capCanvas.getContext("2d", { willReadFrequently: true });
+const thumbCanvas = document.createElement("canvas");
+thumbCanvas.width = 32; thumbCanvas.height = 18;
+const thumbCtx = thumbCanvas.getContext("2d", { willReadFrequently: true });
+
+$("recQual").addEventListener("input", () => { $("recQualVal").textContent = (+$("recQual").value).toFixed(2); });
+
+function detectSceneCut() {
+  thumbCtx.drawImage(capCanvas, 0, 0, 32, 18);
+  const d = thumbCtx.getImageData(0, 0, 32, 18).data;
+  let cut = 0;
+  if (prevThumb) {
+    let diff = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      diff += Math.abs(d[i] - prevThumb[i]) + Math.abs(d[i+1] - prevThumb[i+1]) + Math.abs(d[i+2] - prevThumb[i+2]);
+    }
+    const avg = diff / (32 * 18 * 3);
+    if (avg > 42) cut = 1; // crisp cut hint -> skip cross-blend
+  }
+  prevThumb = new Uint8ClampedArray(d);
+  return cut;
+}
+
+function updateRecStats(now) {
+  const dur = recActive ? (now - recStartTs) : (recFrames.length ? recFrames[recFrames.length - 1].ts : 0);
+  $("stFrames").textContent = recFrames.length;
+  $("stDur").textContent = (dur / 1000).toFixed(2) + "s";
+  $("stAvgDt").textContent = recFrames.length > 1 ? (dur / (recFrames.length - 1)).toFixed(1) + "ms" : "0.0ms";
+  $("stSize").textContent = (recSize / 1024).toFixed(1) + " KB";
+  $("stCuts").textContent = recCuts;
+}
+
+function captureLoop(videoEl) {
+  let busy = false;
+  const step = async (now) => {
+    if (!recActive) return;
+    if (videoEl.readyState >= 2 && !busy) {
+      busy = true;
+      const ts = now - recStartTs;
+      const dt = recFrames.length === 0 ? 0 : Math.max(0.1, now - lastCapTs);
+      lastCapTs = now;
+
+      capCtx.drawImage(videoEl, 0, 0, capCanvas.width, capCanvas.height);
+      const hint = detectSceneCut();
+      if (hint) recCuts++;
+
+      const q = +$("recQual").value;
+      const blob = await new Promise(res => capCanvas.toBlob(res, "image/webp", q));
+      if (blob) {
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        recFrames.push({ ts, dt, hint, bytes });
+        recSize += 13 + bytes.byteLength;
+      }
+      updateRecStats(now);
+      busy = false;
+    }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+function finishRecording() {
+  if (!recActive) return;
+  recActive = false;
+  if (recStream) { recStream.getTracks().forEach(t => t.stop()); recStream = null; }
+  $("btnStopRec").disabled = true;
+  $("btnRecScreen").disabled = false;
+  $("recBadge").textContent = recFrames.length ? "READY" : "IDLE";
+  $("recBadge").className = recFrames.length ? "badge ok" : "badge";
+
+  if (recFrames.length > 0) {
+    const dur = recFrames[recFrames.length - 1].ts;
+    lastMp5Bytes = encodeMP5(capCanvas.width, capCanvas.height, dur, recFrames, true);
+    $("stSize").textContent = (lastMp5Bytes.byteLength / 1024).toFixed(1) + " KB";
+    $("btnDlMp5").disabled = false;
+    $("btnSendPlay").disabled = false;
+  }
+}
+
+$("btnRecScreen").addEventListener("click", async () => {
+  try {
+    const [w, h] = $("recRes").value.split("x").map(Number);
+    capCanvas.width = w; capCanvas.height = h;
+    recStream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 60 } }, audio: false });
+    const v = $("recPreview");
+    v.srcObject = recStream;
+    await v.play();
+
+    recFrames = []; recSize = 24; recCuts = 0; prevThumb = null; lastMp5Bytes = null;
+    recStartTs = performance.now(); lastCapTs = recStartTs; recActive = true;
+    $("btnRecScreen").disabled = true;
+    $("btnStopRec").disabled = false;
+    $("btnDlMp5").disabled = true;
+    $("btnSendPlay").disabled = true;
+    $("recBadge").textContent = "RECORDING";
+    $("recBadge").className = "badge live";
+
+    recStream.getVideoTracks()[0].addEventListener("ended", finishRecording);
+    captureLoop(v);
+  } catch (err) {
+    $("recBadge").textContent = "CANCELLED";
+  }
+});
+
+$("btnStopRec").addEventListener("click", finishRecording);
+
+// Convert any imported .mp4/.webm straight into .mp5
+$("importVid").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const [w, h] = $("recRes").value.split("x").map(Number);
+  capCanvas.width = w; capCanvas.height = h;
+  const v = $("recPreview");
+  v.srcObject = null;
+  v.src = URL.createObjectURL(file);
+  v.muted = true;
+  await new Promise(res => v.onloadeddata = res);
+  recFrames = []; recSize = 24; recCuts = 0; prevThumb = null; lastMp5Bytes = null;
+  recStartTs = performance.now(); lastCapTs = recStartTs; recActive = true;
+  $("btnStopRec").disabled = false;
+  $("btnRecScreen").disabled = true;
+  $("recBadge").textContent = "CONVERTING";
+  $("recBadge").className = "badge live";
+  v.onended = finishRecording;
+  await v.play();
+  captureLoop(v);
+});
+
+$("btnDlMp5").addEventListener("click", () => {
+  if (!lastMp5Bytes) return;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([lastMp5Bytes], { type: "application/octet-stream" }));
+  a.download = `cbf_clip_${Date.now()}.mp5`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+});
+
+$("btnSendPlay").addEventListener("click", async () => {
+  if (!lastMp5Bytes) return;
+  await loadMp5Buffer(lastMp5Bytes.buffer.slice(0));
+  $("tabPlay").click();
+});
+
+// ---------- Player (True requestAnimationFrame CBF Engine) ----------
+let playerData = null, playing = false, cbfEnabled = true;
+let playHeadMs = 0, lastRafMs = 0;
+const pCanvas = $("playCanvas");
+const pCtx = pCanvas.getContext("2d");
+
+async function loadMp5Buffer(arrayBuffer) {
+  playing = false;
+  $("playBadge").textContent = "DECODING...";
+  $("playBadge").className = "badge";
+  const data = decodeMP5(arrayBuffer);
+  // Decode all frame blobs into ImageBitmaps for zero-jank rAF blending
+  await Promise.all(data.frames.map(async f => {
+    const blob = new Blob([f.bytes], { type: "image/webp" });
+    f.bitmap = await createImageBitmap(blob);
+  }));
+  playerData = data;
+  pCanvas.width = data.width;
+  pCanvas.height = data.height;
+  playHeadMs = 0;
+  $("seekBar").disabled = false;
+  $("seekBar").max = Math.max(1, Math.round(data.durationMs));
+  $("seekBar").value = 0;
+  $("btnPlayPause").disabled = false;
+  $("btnPlayPause").textContent = "Pause";
+  $("playBadge").textContent = `MP5\\x01 (${data.frames.length} frames)`;
+  $("playBadge").className = "badge ok";
+  $("plRes").textContent = `${data.width}x${data.height}`;
+  playing = true;
+  lastRafMs = performance.now();
+}
+
+$("fileMp5").addEventListener("change", async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try {
+    await loadMp5Buffer(await f.arrayBuffer());
+  } catch (err) {
+    $("playBadge").textContent = err.message;
+    $("playBadge").className = "badge live";
+  }
+});
+
+$("btnPlayPause").addEventListener("click", () => {
+  if (!playerData) return;
+  playing = !playing;
+  $("btnPlayPause").textContent = playing ? "Pause" : "Play";
+  lastRafMs = performance.now();
+});
+
+$("btnCbfToggle").addEventListener("click", () => {
+  cbfEnabled = !cbfEnabled;
+  $("btnCbfToggle").textContent = cbfEnabled ? "CBF: ON" : "CBF: OFF";
+  $("btnCbfToggle").classList.toggle("active", cbfEnabled);
+});
+
+$("seekBar").addEventListener("input", () => {
+  playHeadMs = +$("seekBar").value;
+});
+
+function renderPlayer(now) {
+  const dt = lastRafMs ? Math.max(0.1, now - lastRafMs) : 16.67;
+  lastRafMs = now;
+
+  if (playerData && playerData.frames.length > 0) {
+    const frames = playerData.frames;
+    const dur = Math.max(1, playerData.durationMs || frames[frames.length - 1].ts);
+    if (playing) {
+      playHeadMs += dt * (+$("speedSel").value);
+      if (playHeadMs >= dur) {
+        if ($("loopChk").checked) playHeadMs = playHeadMs % dur;
+        else { playHeadMs = dur; playing = false; $("btnPlayPause").textContent = "Play"; }
+      }
+      $("seekBar").value = Math.round(playHeadMs);
+    }
+
+    // Binary search for bracketing frames A <= playHeadMs <= B
+    let lo = 0, hi = frames.length - 1;
+    while (lo < hi - 1) {
+      const mid = (lo + hi) >> 1;
+      if (frames[mid].ts <= playHeadMs) lo = mid;
+      else hi = mid;
+    }
+    const A = frames[lo];
+    const B = frames[hi];
+    const span = Math.max(0.001, B.ts - A.ts);
+    const u = Math.max(0, Math.min(1, (playHeadMs - A.ts) / span));
+
+    pCtx.globalAlpha = 1.0;
+    pCtx.drawImage(A.bitmap, 0, 0, pCanvas.width, pCanvas.height);
+
+    // Clip Between Frames: blend smoothly unless scene-cut hint is set!
+    const doBlend = cbfEnabled && hi !== lo && B.hint === 0 && u > 0.001;
+    if (doBlend) {
+      pCtx.globalAlpha = u;
+      pCtx.drawImage(B.bitmap, 0, 0, pCanvas.width, pCanvas.height);
+      pCtx.globalAlpha = 1.0;
+    }
+
+    $("playTime").textContent = `${(playHeadMs / 1000).toFixed(2)} / ${(dur / 1000).toFixed(2)}s`;
+    $("plFps").textContent = `${Math.round(1000 / dt)} Hz`;
+    $("plDt").textContent = `${dt.toFixed(1)} ms`;
+    $("plAlpha").textContent = doBlend ? u.toFixed(2) : (cbfEnabled ? "CUT" : "OFF");
+    $("plSrcFrame").textContent = `${lo} → ${hi}`;
+  }
+
+  requestAnimationFrame(renderPlayer);
+}
+requestAnimationFrame(renderPlayer);
+</script>
+</body>
+</html>
